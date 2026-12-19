@@ -232,7 +232,7 @@ def _line_color(target, start_value, end_value, duration):
         _Color2Tweener, read, write, end_value, duration)).set_target(target)
 
 
-def _material_arguments(args, kwargs, default="baseColor"):
+def _material_arguments(args, kwargs, default="base_color"):
     if (len(args) == 2 or 'property' in kwargs or 'property_id' in kwargs
             or args and ('duration' in kwargs or isinstance(args[0], str))):
         key = 'property_id' if 'property_id' in kwargs else 'property'

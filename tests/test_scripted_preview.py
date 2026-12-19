@@ -5,6 +5,7 @@ from infernux.lib import SceneManager, Vector3
 from infernux.runtime_services import _dispatch_updates, _update_snapshot
 import infernux_tween as tween
 from infernux_tween import Ease, TweenEditorPreview as Preview, UpdateType
+from test_links import owner
 
 
 @pytest.fixture
@@ -77,9 +78,8 @@ def test_stop_resets_from_tween_to_original_value(preview_object):
     assert target.position.x == 2 and Preview._tweens == [move]
 
 
-def test_start_ignores_play_mode(preview_object):
+def test_start_ignores_play_mode(owner):
     manager = SceneManager.instance()
-    manager.set_active_scene(preview_object.scene)
     manager.play()
     Preview.start()
     assert not Preview.is_previewing and not _update_snapshot()["editor_update"]

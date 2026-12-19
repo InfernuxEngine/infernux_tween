@@ -19,7 +19,6 @@ from infernux.engine.ui._inspector_references import (
 from infernux.engine.ui.inspector_utils import field_label, max_label_w, render_compact_section_header, render_serialized_field
 from infernux.ui.ui_event_entry import UIEventArgument, get_callable_methods, get_method_parameter_specs, normalize_event_arguments
 
-from infernux_tween.events import TweenCallback
 
 
 def _supported_parameter(annotation, default):
@@ -130,6 +129,8 @@ def _entry(ctx, component, field, index, entry, label_width):
 
 
 def draw_events(ctx, component):
+    from infernux_tween.events import TweenCallback
+
     if component.type_name == 'TweenAnimation':
         from ..runtime.TweenAnimation import AnimationType, _SNAPPING, _UNIFORM
         kind = component.animation_type

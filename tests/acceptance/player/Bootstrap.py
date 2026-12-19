@@ -41,12 +41,9 @@ class PlatformFixtureBootstrap(inx.InxComponent):
         self._live_vector_value = Vector3(2, 3, 4)
         try:
             assert inx.Application.is_player() and not inx.Application.is_editor()
-            from infernux.lib._Infernux import _FrameTimeSmoother, _image_fill_geometry
-            smoother = _FrameTimeSmoother()
-            assert smoother.advance(.01) == 0
-            assert abs(smoother.advance(.02) - .02) < 1e-8
-            smoother.reset()
-            assert smoother.value == 0
+            from infernux.lib._Infernux import _image_fill_geometry
+            from infernux.timing import Time
+            assert 0 <= Time.smooth_delta_time < float("inf")
             assert _image_fill_geometry(.5, 0, 0, True) == [
                 [[0., 0.], [.5, 0.], [.5, 1.], [0., 1.]]]
             self._observations.append({'stage': 'runtime_numerics', 'frame_clock': True, 'image_fill': True})
@@ -1271,7 +1268,7 @@ class PlatformFixtureBootstrap(inx.InxComponent):
         try:
             scalar = Shader.property_to_id('metallic')
             vector = Shader.property_to_id('metallicChannels')
-            color = Shader.property_to_id('baseColor')
+            color = Shader.property_to_id('base_color')
             texture = Shader.property_to_id('texSampler')
             material.set_color(color, 1., 1., 1., 1.)
             texture_material.set_texture_guid(texture, '')

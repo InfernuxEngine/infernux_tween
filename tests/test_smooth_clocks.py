@@ -4,7 +4,6 @@ from types import SimpleNamespace
 import pytest
 import infernux_tween as api
 from infernux_tween import Ease, TweenManager, UpdateType
-from infernux.timing import Time
 import runtime.TweenPreload as preload_module
 
 
@@ -82,30 +81,11 @@ def test_module_clock_settings_forward_to_the_default_manager(clocks):
     assert 'use_smooth_delta_time' in dir(api)
 
 
-def test_native_game_clock_warmup_pause_decay_and_session_reset():
-    Time._reset()
-    try:
-        assert Time.smooth_delta_time == 0
-        Time._tick(.02)
-        assert Time.smooth_delta_time == 0
-        Time._tick(.01)
-        assert Time.smooth_delta_time == pytest.approx(.01)
-        Time._tick(.1)
-        Time._tick(.02)
-        assert Time.smooth_delta_time == pytest.approx(.05555556, abs=2e-8)
-        for _ in range(128):
-            Time._tick(.02)
-        assert Time.smooth_delta_time == pytest.approx(.02)
-        Time.time_scale = 0
-        Time._tick(.5)
-        assert Time.delta_time == 0 and 0 < Time.smooth_delta_time < .02
-        # A physics sample does not advance this frame-based filter.
-        frame_value = Time.smooth_delta_time
-        Time._tick_fixed(.02)
-        assert Time.smooth_delta_time == frame_value
-        Time._reset()
-        assert Time.smooth_delta_time == 0
-        Time._tick(.001)
-        assert Time.smooth_delta_time == 0
-    finally:
-        Time._reset()
+def test_native_game_clock_warmup_pause_decay_and_session_reset(tmp_path):
+    # Native engine cleanup owns process-wide registries. Keep it separate
+    # from the plugin instances shared by the other SDK tests.
+    import subprocess
+    import sys
+    from pathlib import Path
+    subprocess.run([sys.executable, str(Path(__file__).with_name("native_clock.py")), str(tmp_path)],
+                   check=True, timeout=60)

@@ -74,6 +74,7 @@ def test_explicit_engine_material_and_audio_extensions_use_real_properties(owner
 
     _, obj = owner
     material = Material.create_lit()
+    material.set_color('base_color', 1., 1., 1., 1.)
     animation = obj.add_component(TweenAnimation)
     animation.target_kind, animation.material = TargetKind.MATERIAL, material
     animation.animation_type, animation.end_color = AnimationType.COLOR, [0, 0, 0, 1]
@@ -83,7 +84,7 @@ def test_explicit_engine_material_and_audio_extensions_use_real_properties(owner
         assert animation.animation_valid and animation.target is None
         animation.create_tween(False, False)
         animation.tween.goto(.5)
-        assert material.get_color('baseColor') == pytest.approx((.5, .5, .5, 1))
+        assert material.get_color('base_color') == pytest.approx((.5, .5, .5, 1))
         animation.twn_kill()
         animation.target_kind = TargetKind.AUDIO
         animation.animation_type, animation.end_value_float = AnimationType.FADE, .2

@@ -13,6 +13,8 @@ def test_scalar_and_vector_shortcuts_accept_property_ids_without_frame_resolutio
     scalar = Shader.property_to_id('metallic')
     vector = Shader.property_to_id('metallicChannels')
     try:
+        material.set_float('metallic', 0.)
+        material.set_vector4('metallicChannels', 1., 0., 0., 0.)
         if named:
             tween.twn_float(material, 1., property_id=scalar, duration=1.).set_ease(tween.Ease.LINEAR)
             tween.twn_vector(material, vec4f(0, 1, 0, 0), property_id=vector, duration=1.).set_ease(tween.Ease.LINEAR)
@@ -46,10 +48,10 @@ def test_missing_material_ids_preserve_shortcut_missing_property_policy(shortcut
 @pytest.mark.parametrize('shortcut', ['twn_color', 'twn_fade', 'twn_blendable_color'])
 def test_color_shortcuts_animate_the_same_property_selected_by_id(shortcut):
     material = Material.create_lit()
-    identifier = Shader.property_to_id('baseColor')
+    identifier = Shader.property_to_id('base_color')
     end = 0. if shortcut == 'twn_fade' else [0., 0., 0., 1.]
     try:
-        material.set_color('baseColor', 1., 1., 1., 1.)
+        material.set_color('base_color', 1., 1., 1., 1.)
         getattr(tween, shortcut)(material, end, property_id=identifier, duration=1.).set_ease(tween.Ease.LINEAR)
         tween.update(.5)
         expected = (1., 1., 1., .5) if shortcut == 'twn_fade' else (.5, .5, .5, 1.)
@@ -71,7 +73,7 @@ def test_texture_id_tweens_keep_offset_and_tiling_independent(monkeypatch):
             raise AssertionError('Texture playback must use its prepared property name')
         monkeypatch.setattr(Material, 'property_name', staticmethod(unexpected_resolution))
         tween.update(.5)
-        assert material.get_vector4('texSampler_ST') == (2., 3., .5, 1.)
+        assert material.get_vector4('texSampler_st') == (2., 3., .5, 1.)
     finally:
         tween.clear()
         material.dispose()

@@ -12,7 +12,11 @@ class TweenEditorLifecycle(InxPreload):
 
         def state_changed(event):
             if event.new_state not in (PlayModeState.PLAYING, PlayModeState.PAUSED):
-                _default_manager.clear()
+                driver = _default_manager._runtime_driver
+                if driver is not None and driver.world_runtime is not None:
+                    _default_manager._clear_schedule(driver.author)
+                else:
+                    _default_manager.clear()
 
         manager.add_state_change_listener(state_changed)
         context.add_cleanup(lambda: manager.remove_state_change_listener(state_changed))

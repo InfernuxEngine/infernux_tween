@@ -154,14 +154,14 @@ class UpdateType(Enum):
 
 
 class _DispatchCursor:
-    __slots__ = ('phase', 'limit', 'order', 'pending')
+    __slots__ = ('queue', 'limit', 'order', 'pending')
 
-    def __init__(self, phase, limit):
-        self.phase, self.limit, self.order, self.pending = phase, limit, -1, None
+    def __init__(self, queue, limit):
+        self.queue, self.limit, self.order, self.pending = queue, limit, -1, None
 
-    def resume(self, tween):
+    def resume(self, tween, queue):
         order = tween._dispatch_order
-        if self.phase == tween.update_type and self.order < order < self.limit:
+        if self.queue == queue and self.order < order < self.limit:
             if self.pending is None:
                 self.pending = []
             heappush(self.pending, (order, tween, tween._generation))
@@ -2560,10 +2560,11 @@ class TweenManager:
         self._active_by_phase = {phase: 0 for phase in UpdateType}
         self._next_dispatch_order = 0
         self._dispatch_contexts = []
-        self._running = {phase: {} for phase in UpdateType}
+        self._running = {}
         self._playing_counts = {phase: 0 for phase in UpdateType}
-        self._running_snapshots = {phase: None for phase in UpdateType}
+        self._running_snapshots = {}
         self._on_activity = on_activity
+        self._runtime_driver = None
         self._update_depth = 0
         self._pending_commits = {}
         self._pending_kills = {}
@@ -2675,8 +2676,10 @@ class TweenManager:
         return invalid
 
     def add(self, tween):
-        self._initialized = True
         already_owned = tween._owner is self
+        schedule = (self._runtime_driver.current_schedule(create=True)
+                    if self._runtime_driver is not None and not already_owned else None)
+        self._initialized = True
         if tween._owner is None:
             if not tween._recyclable_configured:
                 tween.recyclable = self.default_recyclable
@@ -2700,6 +2703,7 @@ class TweenManager:
         tween._callback_manager = self
         self._tweens[tween] = None
         if not already_owned:
+            tween._schedule = schedule
             tween._dispatch_order = self._next_dispatch_order
             self._next_dispatch_order += 1
             self._active_by_phase[tween.update_type] += 1
@@ -2835,40 +2839,49 @@ class TweenManager:
             self._active_by_phase[tween.update_type] -= 1
             del self._tweens[tween]
         self._pause(tween)
+        tween._schedule = None
         tween._owner = None
 
     def _pause(self, tween):
-        running = self._running[tween.update_type]
-        if tween in running:
-            self._playing_counts[tween.update_type] -= running.pop(tween)
-            self._running_snapshots[tween.update_type] = None
-            if not running and self._on_activity is not None:
-                self._on_activity(tween.update_type, False)
+        self._remove_from_queue(tween, tween.update_type)
+
+    def _queue_activity(self, queue, active):
+        schedule, phase = queue
+        if schedule is not None:
+            schedule.set_active(phase, active)
+        elif self._on_activity is not None:
+            self._on_activity(phase, active)
+
+    def _remove_from_queue(self, tween, phase):
+        queue = tween._schedule, phase
+        running = self._running.get(queue)
+        if running is not None and tween in running:
+            self._playing_counts[phase] -= running.pop(tween)
+            self._running_snapshots.pop(queue, None)
+            if not running:
+                del self._running[queue]
+                self._queue_activity(queue, False)
 
     def _resume(self, tween):
-        running = self._running[tween.update_type]
+        queue = tween._schedule, tween.update_type
+        running = self._running.setdefault(queue, {})
         if tween in running:
             return
         was_empty = not running
         running[tween] = tween.playing
         self._playing_counts[tween.update_type] += tween.playing
-        self._running_snapshots[tween.update_type] = None
+        self._running_snapshots.pop(queue, None)
         for context in self._dispatch_contexts:
-            context.resume(tween)
-        if was_empty and self._on_activity is not None:
-            self._on_activity(tween.update_type, True)
+            context.resume(tween, queue)
+        if was_empty:
+            self._queue_activity(queue, True)
 
     def _move(self, tween, previous):
         if previous == tween.update_type:
             return
         self._active_by_phase[previous] -= 1
         self._active_by_phase[tween.update_type] += 1
-        running = self._running[previous]
-        if tween in running:
-            self._playing_counts[previous] -= running.pop(tween)
-            self._running_snapshots[previous] = None
-            if not running and self._on_activity is not None:
-                self._on_activity(previous, False)
+        self._remove_from_queue(tween, previous)
         if tween.playing:
             self._resume(tween)
 
@@ -2881,26 +2894,33 @@ class TweenManager:
             raise ValueError("Unscaled delta must be finite and nonnegative")
         self._dispatch(delta, unscaled, UpdateType(update_type))
 
-    def _dispatch(self, delta, unscaled, phase):
+    def _dispatch(self, delta, unscaled, phase, *, schedule=_UNSET):
         """Execute clocks and a phase already supplied by the engine scheduler."""
+        if schedule is _UNSET:
+            schedule = self._runtime_driver.current_schedule() if self._runtime_driver else None
+        queue = schedule, phase
+        running = self._running.get(queue)
+        if not running:
+            return
         # The driver passes two float clocks into the update loop. Callbacks
         # affect global scales on the next call, but own scales remain live.
         scaled = _f32(delta * self._time_scale)
         unscaled = _f32(unscaled * self._unscaled_time_scale * self._time_scale)
         self._update_depth += 1
-        context = _DispatchCursor(phase, self._next_dispatch_order)
+        context = _DispatchCursor(queue, self._next_dispatch_order)
         contexts = self._dispatch_contexts
         contexts.append(context)
         try:
-            snapshot = self._running_snapshots[phase]
+            snapshot = self._running_snapshots.get(queue)
             if snapshot is None:
                 # Existing roots keep their global creation slot across phases.
                 # Mutations enqueue only newly runnable roots ahead of the cursor.
-                snapshot = self._running_snapshots[phase] = tuple(
+                snapshot = self._running_snapshots[queue] = tuple(
                     (tween._dispatch_order, tween, tween._generation)
-                    for tween in sorted(self._running[phase], key=lambda item: item._dispatch_order))
+                    for tween in sorted(running, key=lambda item: item._dispatch_order))
             for _, tween, generation in context.entries(snapshot):
-                if tween._generation != generation or tween._owner is not self or tween.update_type != phase:
+                if (tween._generation != generation or tween._owner is not self
+                        or tween.update_type != phase or tween._schedule is not schedule):
                     continue
                 if not tween._active:
                     self._pending_kills[tween] = generation
@@ -3089,6 +3109,11 @@ class TweenManager:
         self._peak_counts[:] = self._active_counts
         self._safe_mode_errors = 0
 
+    def _clear_schedule(self, schedule):
+        for tween in tuple(self._tweens):
+            if tween._owner is self and tween._schedule is schedule:
+                tween._kill()
+
     def clear(self, destroy=False):
         for tween in tuple(self._tweens):
             if tween._owner is self:
@@ -3098,20 +3123,22 @@ class TweenManager:
                 if tween._link is not None:
                     tween._link.detach(tween)
                 tween._notify_waiters()
+                tween._schedule = None
                 tween._owner = None
         self._tweens.clear()
         self._pending_kills.clear()
         self._active_counts[:] = (0, 0)
-        for phase, running in self._running.items():
-            was_running = bool(running)
-            running.clear()
-            self._running_snapshots[phase] = None
+        for queue in tuple(self._running):
+            del self._running[queue]
+            self._queue_activity(queue, False)
+        self._running_snapshots.clear()
+        for phase in UpdateType:
             self._playing_counts[phase] = self._active_by_phase[phase] = 0
-            if was_running and self._on_activity is not None:
-                self._on_activity(phase, False)
         self.clear_cached_tweens()
         if destroy:
+            driver = self._runtime_driver
             self.__init__(self._on_activity)
+            self._runtime_driver = driver
 
 
 def _object_equal(left, right):

@@ -72,8 +72,8 @@ def test_texture_offset_and_tiling_overloads_preserve_each_other_and_other_slots
     S.twn_offset(material, Vector2(4,6), "detail", 1).set_ease(Ease.LINEAR)
     S.twn_tiling(material, Vector2(7,9), property="detail", duration=1).set_ease(Ease.LINEAR)
     tween_api.update(.5)
-    assert material.get_vector4("texSampler_ST") == (2,3,.5,1)
-    assert material.get_vector4("detail_ST") == (4,5,2,3)
+    assert material.get_vector4("texSampler_st") == (2,3,.5,1)
+    assert material.get_vector4("detail_st") == (4,5,2,3)
     assert S.twn_offset(material, Vector2(1,1), "missing", 1) is None
     tween_api.clear()
 
@@ -242,12 +242,17 @@ def test_material_overloads_vector_and_missing_property_do_not_invent_shader_fie
     from infernux.core.material import Material
     material = Material.create_lit()
     try:
+        # No shader registry is loaded in this standalone SDK test.
+        material.set_color("base_color", 1, 1, 1, 1)
+        material.set_color("emissionColor", 0, 0, 0, 0)
+        material.set_float("metallic", 0)
+        material.set_vector4("metallicChannels", 1, 0, 0, 0)
         S.twn_color(material, end_value=[0, 0, 0, 1], duration=1).set_ease(Ease.LINEAR)
         S.twn_color(material, [1, 0, 0, 1], "emissionColor", 1).set_ease(Ease.LINEAR)
         S.twn_float(material, end_value=1, property="metallic", duration=1).set_ease(Ease.LINEAR)
         S.twn_vector(material, end_value=vec4f(0, 1, 0, 0), property="metallicChannels", duration=1).set_ease(Ease.LINEAR)
         tween_api.update(0.5)
-        assert material.get_color("baseColor") == pytest.approx((0.5, 0.5, 0.5, 1))
+        assert material.get_color("base_color") == pytest.approx((0.5, 0.5, 0.5, 1))
         assert material.get_color("emissionColor") == pytest.approx((0.5, 0, 0, 0.5))
         assert material.get_float("metallic") == 0.5
         assert material.get_vector4("metallicChannels") == pytest.approx((0.5, 0.5, 0, 0))

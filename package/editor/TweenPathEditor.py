@@ -9,7 +9,6 @@ from infernux.engine.interaction.previews import close_editor_previews
 from infernux.engine.ui._inspector_list_field import _render_list_field
 from infernux.engine.ui.inspector_components import render_py_component_fields
 from infernux.lib import Physics, Vector3
-from infernux_tween import HandlesDrawMode, HandlesType, TweenInspectorMode
 
 from .TweenEvents import draw_events
 
@@ -54,6 +53,8 @@ def drop_to_floor(component):
 
 
 def waypoint_handle(ctx, component, index):
+    from infernux_tween import HandlesDrawMode, HandlesType
+
     before = None
 
     def begin(_value):
@@ -116,6 +117,8 @@ def waypoint_handle(ctx, component, index):
 
 
 def draw_inspector(ctx, component):
+    from infernux_tween import TweenInspectorMode
+
     fields = get_serialized_fields(type(component))
     render_py_component_fields(ctx, component, ("inspector_mode",), render_extra=False)
     mode = component.inspector_mode
