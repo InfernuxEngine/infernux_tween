@@ -1,6 +1,8 @@
 import pytest
 
 from infernux.lib import SceneManager
+from infernux.components.value_ownership import value_world
+from infernux.engine.runtime_change_journal import RuntimeChangeJournal
 from infernux.components._component_lifecycle import RuntimeExecutionScheduler
 from infernux_tween import Ease, LinkBehaviour, TweenManager
 import infernux_tween as tween
@@ -10,7 +12,19 @@ from infernux_tween.link import TweenLink
 @pytest.fixture
 def owner():
     manager = SceneManager.instance()
-    scheduler = RuntimeExecutionScheduler(name="plugin-links", native_bridge=True)
+    identity = manager._begin_runtime_world()
+    try:
+        with value_world(identity):
+            yield from _owned_scene(manager, identity)
+    finally:
+        manager._begin_runtime_world_retirement(identity)
+        assert manager._retire_runtime_world_scenes(identity)
+        assert manager._finish_runtime_world_retirement(identity)
+
+
+def _owned_scene(manager, identity):
+    scheduler = RuntimeExecutionScheduler(name="plugin-links", native_bridge=True,
+        world_id=identity, change_journal=RuntimeChangeJournal())
     manager.set_runtime_lifecycle_callbacks(
         scheduler.begin_native_frame,
         lambda dt: scheduler.execute_native_phase("fixed_update", dt),
@@ -20,12 +34,13 @@ def owner():
     )
     scheduler.bind_native_bridge(manager)
     scene = manager.create_scene("Tween link lifecycle")
+    manager.set_active_scene(scene)
+    assert manager._publish_runtime_world(identity)
     obj = scene.create_game_object("Pooled owner")
     try:
         yield scene, obj
     finally:
         tween.clear()
-        manager.unload_scene(scene)
         manager.stop()
         manager.clear_runtime_lifecycle_callbacks()
         scheduler.clear()

@@ -46,7 +46,7 @@ def test_flow_rectangles_publish_real_local_pose_and_keep_scene_document_stable(
     assert second.get_rect(400, 300) == (80, 35, 50, 20)
     assert owner[0].serialize_document() == before
     revision = first.rect_transform.revision
-    assert not rebuild_canvas(canvas)
+    assert not rebuild_canvas(canvas, (frame, first, second))
     assert first.rect_transform.revision == revision
 
 
@@ -111,10 +111,9 @@ def test_world_layout_uses_scene_pose_and_parent_rotation(owner):
 def prepare(canvases, elements=(), measure=None, width=800, height=600, submission=None):
     from types import SimpleNamespace
     from infernux.engine.runtime_screen_ui import RuntimeScreenUISubmission
-    submission = submission if submission is not None else SimpleNamespace()
+    submission = submission if submission is not None else RuntimeScreenUISubmission.__new__(RuntimeScreenUISubmission)
     renderer = SimpleNamespace(measure_text=measure or (lambda *_args: (40, 20)))
-    RuntimeScreenUISubmission._prepare_native_layouts(submission, tuple(canvases), tuple(elements),
-                                                    renderer, width, height)
+    submission._prepare_native_layouts(tuple(canvases), tuple(elements), renderer, (width, height), (width, height))
     return submission
 
 

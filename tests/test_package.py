@@ -76,5 +76,5 @@ finally:
     environment.pop("PYTHONPATH", None)
     sdk_root = str(Path(infernux.__file__).resolve().parent.parent)
     result = subprocess.run([sys.executable, "-c", code, str(repository), str(installation), sdk_root, "player" if runtime else "editor"],
-                            capture_output=True, text=True, env=environment, timeout=45)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", env=environment, timeout=45)
     assert result.returncode == 0, result.stdout + result.stderr

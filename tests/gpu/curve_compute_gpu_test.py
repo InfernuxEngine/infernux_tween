@@ -13,7 +13,9 @@ import subprocess
 
 from infernux import AnimationCurve,Keyframe,WeightedMode,WrapMode
 from infernux.graph.types import TypeRef,ValueType
-from infernux.particle import gpu_glsl_backend as gpu
+from infernux.particle import gpu_backend as gpu
+from infernux.particle._gpu_stage_compiler import _slang_curve_sample
+from infernux.particle._gpu_shader_prelude import _curve_interpolation_slang, _ramp_parameter_slang
 from infernux.particle.kernel_ir import KernelParameter
 from infernux.lib import _Infernux as native
 
@@ -69,13 +71,11 @@ def run(args):
             rows.append(row);expected.append(bits);case_ids.append(index);sample_times.append(time)
     parameter_path=args.output/'parameters.bin'
     parameter_path.write_bytes(struct.pack('<'+'I'*len(parameters),*parameters))
-    helper=args.helper_source.read_text() if args.helper_source else gpu._curve_interpolation_glsl()
-    header=('''#version 450
-layout(local_size_x=64) in;
-layout(set=0,binding=0,std430) readonly buffer Samples { uvec4 samples[]; };
-layout(set=0,binding=1,std430) readonly buffer Parameters { uvec4 parameter_words[]; };
-layout(set=0,binding=2,std430) writeonly buffer Results { uint output_values[]; };
-'''+helper+'\n'+gpu._ramp_parameter_glsl({'curve':(0,TypeRef(ValueType.CURVE))}))
+    helper=args.helper_source.read_text() if args.helper_source else _curve_interpolation_slang()
+    header=('''[[vk::binding(0,0)]] StructuredBuffer<uint4> samples;
+[[vk::binding(1,0)]] StructuredBuffer<uint4> parameter_words;
+[[vk::binding(2,0)]] RWStructuredBuffer<uint> output_values;
+'''+helper+'\n'+_ramp_parameter_slang({'curve':(0,TypeRef(ValueType.CURVE))}))
     results=[]
     for mode in ('direct','parameter','literal'):
         chosen=[i for i,case in enumerate(case_ids) if (mode!='literal' or case<16)
@@ -84,24 +84,28 @@ layout(set=0,binding=2,std430) writeonly buffer Results { uint output_values[]; 
         if mode=='literal':
             functions='float literal_curve(uint index,float time) { switch(index) {\n'
             for index,curve in enumerate(curves[:16]):
-                functions+=f'case {index}u: return {gpu._glsl_curve_sample("time",curve)};\n'
+                functions+=f'case {index}u: return {_slang_curve_sample("time",curve)};\n'
             functions+='default:return 0.0; } }\n'
         expression={
-            'direct':'''inx_curve_segment(time,uintBitsToFloat(samples[base]),uintBitsToFloat(samples[base+1u]),
-                       uintBitsToFloat(samples[base+2u]).xyz,uintBitsToFloat(samples[base+3u]).xyz,
-                       uintBitsToFloat(samples[base+4u].w))''',
+            'direct':'''inx_curve_segment(time,asfloat(samples[base]),asfloat(samples[base+1u]),
+                       asfloat(samples[base+2u]).xyz,asfloat(samples[base+3u]).xyz,
+                       asfloat(samples[base+4u].w))''',
             'parameter':'inx_sample_curve_parameter(samples[base+4u].y,time)',
             'literal':'literal_curve(samples[base+4u].z,time)',
         }[mode]
-        source=header+functions+'''void main() {
-uint index=gl_GlobalInvocationID.x;
-if(index>=uint(output_values.length())) return;
+        source=header+functions+'''[shader("compute")][numthreads(64,1,1)]
+void main(uint3 id : SV_DispatchThreadID) {
+uint index=id.x;
+uint count, stride;
+output_values.GetDimensions(count, stride);
+if(index>=count) return;
 uint base=index*5u;
-float time=uintBitsToFloat(samples[base+4u].x);
-output_values[index]=floatBitsToUint('''+expression+');\n}\n'
+float time=asfloat(samples[base+4u].x);
+output_values[index]=asuint('''+expression+');\n}\n'
         shader_path=args.output/(mode+'.spv')
-        (args.output/(mode+'.comp')).write_text(source)
-        shader_path.write_bytes(bytes(native._compile_compute_glsl_batch({mode:source},'curve-gpu-readback')[mode]))
+        (args.output/(mode+'.slang')).write_text(source)
+        compiled=native._compile_shader_program(source,'<curve-gpu-readback>','main',targets=['spirv'])
+        shader_path.write_bytes(bytes(compiled['targets'][0]['entries'][0]['code']))
         sample_path=args.output/(mode+'-samples.bin')
         sample_path.write_bytes(b''.join(rows[i] for i in chosen))
         output_path=args.output/(mode+'-output.bin')
@@ -130,7 +134,7 @@ output_values[index]=floatBitsToUint('''+expression+');\n}\n'
                             examples=differences[:12],device=process.stdout.strip()))
     report=dict(passed=all(not row['value_differences'] for row in results),results=results,
                 absolute_tolerance=args.absolute_tolerance,
-                helper_sha256=hashlib.sha256(helper.encode()).hexdigest(),graphics_abi=gpu._particle_graphics_abi_hash())
+                helper_sha256=hashlib.sha256(helper.encode()).hexdigest(),header_sha256=hashlib.sha256(header.encode()).hexdigest())
     (args.output/'proof.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps({**report,'results':[{k:v for k,v in row.items() if k!='examples'} for row in results]}))
     assert report['passed'], args.output/'proof.json'

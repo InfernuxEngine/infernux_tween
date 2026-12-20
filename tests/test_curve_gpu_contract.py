@@ -5,7 +5,9 @@ import math
 import pytest
 from infernux import AnimationCurve,Keyframe,WeightedMode,WrapMode
 from infernux.graph.types import TypeRef,ValueType
-from infernux.particle import gpu_glsl_backend as gpu
+from infernux.particle import gpu_backend as gpu
+from infernux.particle import _gpu_shader_prelude as prelude
+from infernux.lib import _Infernux as native
 from infernux.particle.kernel_ir import KernelParameter
 
 
@@ -43,12 +45,23 @@ def test_weighted_segment_retains_its_weights_and_unused_reciprocal():
     assert weights[3]==0
 
 
-@pytest.mark.parametrize('helper', ['_curve_interpolation_glsl','_ramp_parameter_glsl'])
-def test_changing_curve_shader_helpers_invalidates_the_persisted_abi(monkeypatch,helper):
-    before=gpu._particle_graphics_abi_hash()
-    original=getattr(gpu,helper)
-    monkeypatch.setattr(gpu,helper,lambda *a,**kw:original(*a,**kw)+'\n// changed curve code\n')
-    assert gpu._particle_graphics_abi_hash()!=before
+@pytest.mark.parametrize('helper', ['_curve_interpolation_slang','_ramp_parameter_slang'])
+def test_changing_curve_shader_helpers_invalidates_the_target_cache(monkeypatch,helper):
+    monkeypatch.setattr(gpu, '_SLANG_TARGET_CACHE', {})
+    def compile_curve():
+        source = ('[[vk::binding(0,0)]] StructuredBuffer<uint4> parameter_words;\n'
+                  '[[vk::binding(1,0)]] RWStructuredBuffer<float> result;\n'
+                  + prelude._curve_interpolation_slang()
+                  + prelude._ramp_parameter_slang({'curve':(0,TypeRef(ValueType.CURVE))})
+                  + '\n[shader("compute")][numthreads(1,1,1)] void particle_curve()'
+                    '{result[0]=inx_sample_curve_parameter(0u,0.25);}')
+        return gpu._compile_cached_programs(native, {'curve':source}, 'curve', 'spirv')
+    assert compile_curve() == compile_curve()
+    assert len(gpu._SLANG_TARGET_CACHE) == 1
+    original=getattr(prelude,helper)
+    monkeypatch.setattr(prelude,helper,lambda *a,**kw:original(*a,**kw)+'\n// changed curve code\n')
+    compile_curve()
+    assert len(gpu._SLANG_TARGET_CACHE) == 2
 
 
 @pytest.mark.parametrize('left_sign,right_sign,inside', [

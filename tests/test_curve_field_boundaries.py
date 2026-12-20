@@ -11,7 +11,9 @@ from infernux import AnimationCurve,Keyframe,WeightedMode,WrapMode
 from infernux.lib import _Infernux as native
 from infernux.components.builtin.line_renderer import _get_width_curve,_set_width_curve
 from infernux.graph.types import TypeRef,ValueType
-from infernux.particle import gpu_glsl_backend as gpu
+from infernux.particle import gpu_backend as gpu
+from infernux.particle._gpu_stage_compiler import _slang_curve_sample
+from infernux.particle._gpu_shader_prelude import _curve_interpolation_slang
 from infernux.particle.kernel_ir import KernelParameter
 
 FIELDS=('time','value','in_tangent','out_tangent','in_weight','out_weight')
@@ -167,12 +169,12 @@ def test_gpu_weights_encode_only_used_bits_and_nonfinite_literals_compile():
     words=gpu.pack_gpu_particle_parameters((parameter,))
     assert struct.unpack('<f',struct.pack('<I',words[10]))[0]==1
     assert struct.unpack('<f',struct.pack('<I',words[18]))[0]==3
-    expression=gpu._glsl_curve_sample('0.5',curve)
-    source=('#version 450\nlayout(local_size_x=1) in;\n'
-            'layout(set=0,binding=0,std430) buffer Results {float values[];};\n'
-            +gpu._curve_interpolation_glsl()+'\nvoid main(){values[0]='+expression+';}')
-    compiled=native._compile_compute_glsl_batch({'nonfinite_curve':source},'curve-field-encoding')
-    assert bytes(compiled['nonfinite_curve'])[:4]==b'\x03\x02\x23\x07'
+    expression=_slang_curve_sample('0.5',curve)
+    source=('[[vk::binding(0,0)]] RWStructuredBuffer<float> values;\n'
+            +_curve_interpolation_slang()+'\n[shader("compute")][numthreads(1,1,1)] '
+            'void nonfinite_curve(){values[0]='+expression+';}')
+    compiled=native._compile_shader_program(source,'<curve-field-encoding>','nonfinite_curve',targets=['spirv'])
+    assert bytes(compiled['targets'][0]['entries'][0]['code'])[:4]==b'\x03\x02\x23\x07'
 
 
 def test_editor_preview_does_not_submit_nonfinite_vertices_or_rewrite_untouched_tokens():
@@ -181,9 +183,13 @@ def test_editor_preview_does_not_submit_nonfinite_vertices_or_rewrite_untouched_
         def draw_filled_rect(self,*args):assert all(math.isfinite(v) for v in args)
         def draw_line(self,*args):assert all(math.isfinite(v) for v in args)
         def draw_filled_circle(self,*args):assert all(math.isfinite(v) for v in args)
+        def draw_triangle_filled(self,a,b,c,color):assert all(math.isfinite(v) for v in (*a,*b,*c))
         def label(self,*args):pass
         def same_line(self,*args):pass
-        def button(self,*args):return False
+        def push_style_color(self,*args):pass
+        def pop_style_color(self,*args):pass
+        def icon_button(self,*args):return False
+        def get_dpi_scale(self):return 1.
     ctx=Context();key=Keyframe(0,0);key.out_tangent=math.nan
     curve=AnimationCurve(key,Keyframe(1,1));curve.add_key(Keyframe(2,math.nan))
     keys=curve.to_dict()['keys'];bounds=_view_bounds(keys,non_negative=False)

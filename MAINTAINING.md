@@ -20,12 +20,12 @@ Share the engine's AnimationCurve assets and native snapshots. Retain scene owne
 
 Build the SDK and plugin from the intended current sources, run the quick start and relevant functional checks, then export the plugin. The release tag identifies the version in `package/inx_package.json`. Publish the plugin through its normal release flow. The engine owns the native build and release; the plugin requires engine 0.4.8 or newer.
 
-The GitHub workflow accepts `sdk_package` for a current SDK wheel URL; `INFERNUX_SDK_PACKAGE` supplies the repository default. Without either, it installs the current package from the package index. The repository does not pin older platform-specific SDK URLs.
+The GitHub workflow accepts `sdk_package` for a matching SDK wheel URL. The repository can set `INFERNUX_SDK_PACKAGE` as its default. Without either, CI builds the Windows wheel from the public engine revision in `ENGINE_REVISION` and caches it by commit and Python ABI. Update the revision with changes to the runtime API. The original 0.4.8 index wheel lacks the world ownership and particle compiler modules used by this branch.
 
 When a plugin update needs new native engine APIs, verify it against the matching
 engine build through `sdk_package`, then publish the plugin asset before publishing
 the engine catalog that advertises it. The engine's catalog generator reads
 `packaging/official_plugin_releases.json`; its Tween entry, generated registry and
-plugin manifest must agree on version 0.3.1 and minimum engine 0.4.8.
+plugin manifest must agree on the published version and minimum engine version.
 
 Existing local numerical corpora and provenance remain private development material. First-stage development does not add more comparison samplers, hash archives or platform matrices. Further numerical edge cases and performance experiments follow the functional delivery.

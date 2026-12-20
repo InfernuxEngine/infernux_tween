@@ -363,7 +363,7 @@ class TweenAnimation(TweenAuthoring):
         and c.optional_scramble_mode == ScrambleMode.CUSTOM,
     )
     property_name: str = serialized_field(
-        default="baseColor",
+        default="base_color",
         display_name_key="tween.material_property",
         visible_when=lambda c: c.target_kind == TargetKind.MATERIAL,
     )

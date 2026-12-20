@@ -41,4 +41,34 @@ def test_preload_registers_callbacks_before_activity_and_releases_them(monkeypat
     finally:
         cleanups["cleanup"]()
     assert manager._on_activity is None
+    assert manager._runtime_driver is None
     assert all(not registration.enabled for registration in phases.values())
+
+
+def test_world_queues_advance_and_retire_independently():
+    class Schedule:
+        def __init__(self):
+            self.active = set()
+
+        def set_active(self, phase, enabled):
+            if enabled:
+                self.active.add(phase)
+            else:
+                self.active.discard(phase)
+
+    manager = TweenManager()
+    first, second = Schedule(), Schedule()
+    current = first
+    manager._runtime_driver = SimpleNamespace(current_schedule=lambda **_: current)
+    a = manager.to(lambda: 0.0, lambda _: None, 1.0, 1.0)
+    current = second
+    b = manager.to(lambda: 0.0, lambda _: None, 1.0, 1.0)
+    paused = manager.to(lambda: 0.0, lambda _: None, 1.0, 1.0).pause()
+    manager._dispatch(0.25, 0.25, UpdateType.NORMAL, schedule=first)
+    assert (a.elapsed(), b.elapsed()) == (0.25, 0.0)
+    manager._dispatch(0.5, 0.5, UpdateType.NORMAL, schedule=second)
+    assert (a.elapsed(), b.elapsed()) == (0.25, 0.5)
+    manager._clear_schedule(second)
+    assert not b.is_active() and not paused.is_active()
+    assert second.active == set()
+    assert a.is_active() and first.active == {UpdateType.NORMAL}
