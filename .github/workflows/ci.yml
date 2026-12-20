@@ -22,7 +22,7 @@ jobs:
       SDK_PACKAGE: ${{ inputs.sdk_package || vars.INFERNUX_SDK_PACKAGE }}
       # The public 0.4.8 wheel predates world ownership and the particle compiler.
       ENGINE_REVISION: acc6ec8ec6f578f295c6181e9ddb798a7e7641f6
-      VULKAN_SDK_VERSION: 1.3.296.0
+      VULKAN_SDK_VERSION: 1.4.328.1
       SDL_AUDIODRIVER: dummy
     steps:
       - uses: actions/checkout@v4
@@ -64,7 +64,10 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $installer = Join-Path $env:RUNNER_TEMP 'vulkan_sdk.exe'
           $version = $env:VULKAN_SDK_VERSION
-          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$version/windows/VulkanSDK-$version-Installer.exe" -OutFile $installer
+          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$version/windows/vulkansdk-windows-X64-$version.exe" -OutFile $installer
+          if ((Get-FileHash $installer).Hash -ne 'a8675df6d538079c2a719a9373994948091db785b48f142e024254e76348d16c') {
+            throw 'Unexpected Vulkan SDK installer digest'
+          }
           $install = Start-Process -Wait -WindowStyle Hidden -PassThru -FilePath $installer -ArgumentList '--accept-licenses','--default-answer','--confirm-command','install'
           if ($install.ExitCode) { throw "Vulkan SDK installation failed: $($install.ExitCode)" }
           $env:VULKAN_SDK = "C:\VulkanSDK\$version"
